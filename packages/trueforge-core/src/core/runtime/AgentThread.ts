@@ -112,6 +112,7 @@ import { DeferredTool } from './DeferredTool';
 import { finishReasonErrorMessage } from './finishReasonError';
 import { createEmptyAgentThreadMetrics, updateMetricsFromUsage, type AgentThreadMetrics } from './metrics';
 import { getClosableOpenToolCallIds, OpenToolCallCloser } from './OpenToolCallCloser';
+import type { TurnIterationCounter } from './TurnIterationCounter';
 import { isEmptyMessageContent, processAgentUserInput, type UserMessage } from './UserInputMessage';
 
 const DEFAULT_ITERATION_LIMIT = 25;
@@ -504,6 +505,7 @@ export class AgentThread {
   private sandbox?: HarnessSandbox | undefined;
   private readonly tracing: AgentTracing;
   private readonly logger: Logger;
+  private readonly turnIterationCounter: TurnIterationCounter | null;
 
   private metrics: AgentThreadMetrics = createEmptyAgentThreadMetrics();
   /** Loop limit since the last resume. Reset when the turn pauses. */
@@ -523,6 +525,7 @@ export class AgentThread {
     this.logger = input.logger.child({ module: 'AgentThread' });
     this.threadId = input.threadId;
     this.definition = input.definition;
+    this.turnIterationCounter = input.turnIterationCounter ?? null;
     this.modelResolver = input.resolveModel;
     this.lastUsedModel = input.lastUsedModel;
     this.lastUsedModelResolver = input.resolveLastUsedModel;
@@ -1480,6 +1483,8 @@ export class AgentThread {
       });
     }
     this.iterations++;
+    this.turnIterationCounter?.increment();
+    this.metrics.turn_iterations = (this.metrics.turn_iterations ?? 0) + 1;
 
     if (finishError !== undefined) {
       const errorContent = completion?.type === 'error' ? completion.error_message : finishError;
@@ -1746,6 +1751,18 @@ export class AgentThread {
               getOperationMetrics()?.recordHarnessLimit({ limit: 'iteration_limit' });
               yield this.generateErrorEvent(
                 `You have reached iteration limit of ${String(iterationLimit)}, please request again`,
+              );
+              return;
+            }
+            const turnIterationLimit = this.definition.turnIterationLimit;
+            if (
+              turnIterationLimit !== undefined &&
+              this.turnIterationCounter !== null &&
+              this.turnIterationCounter.current >= turnIterationLimit
+            ) {
+              getOperationMetrics()?.recordHarnessLimit({ limit: 'iteration_limit' });
+              yield this.generateErrorEvent(
+                `You have reached turn iteration limit of ${String(turnIterationLimit)}, please request again`,
               );
               return;
             }

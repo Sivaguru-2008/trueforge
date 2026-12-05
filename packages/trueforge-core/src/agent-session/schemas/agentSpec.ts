@@ -210,6 +210,13 @@ export const RuntimeConfigSchema = z
       .describe(
         `Max agent-loop iterations per turn (1–1024). Default: ${String(DEFAULT_AGENT_CONFIG_ITERATION_LIMIT)}.`,
       ),
+    turn_iteration_limit: z
+      .number()
+      .int()
+      .positive()
+      .max(1024)
+      .optional()
+      .describe('Optional maximum agent-loop iterations across the turn, including resumed phases (1–1024).'),
     sandbox: SandboxConfigSchema.default(() => ({ enabled: false, file_downloads: true })),
     dynamic_sub_agents: DynamicSubAgentsConfigSchema.default(() => ({ enabled: true })),
     context_management: ContextManagementConfigSchema.default(() => ({

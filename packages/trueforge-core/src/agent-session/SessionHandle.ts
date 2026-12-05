@@ -18,6 +18,7 @@ import type {
 } from '../core/runtime/AgentThread.types';
 import { AgentThreadOrchestrator } from '../core/runtime/AgentThreadOrchestrator';
 import type { CreateDynamicSubAgentThread } from '../core/runtime/CreateDynamicSubAgentThread';
+import { TurnIterationCounter } from '../core/runtime/TurnIterationCounter';
 import type { HarnessSandbox } from '../core/sandbox/Sandbox';
 import type { AgentTracing } from '../core/tracing/AgentTracing';
 import { builtinsFromSpec } from './builtinsFromSpec';
@@ -499,6 +500,10 @@ export class SessionHandle<
       sandbox.configureCodeMode(mainDefinition.definition.toolSets ?? []);
     }
 
+    const turnIterationCounter =
+      spec.config.turn_iteration_limit === undefined
+        ? null
+        : new TurnIterationCounter(input.resuming ? (input.previous?.snapshot.metrics.turn_iterations ?? 0) : 0);
     const agentThreads = this.buildThreads({
       previous: input.previous,
       resuming: input.resuming,
@@ -508,6 +513,7 @@ export class SessionHandle<
       sandbox,
       tracing,
       definitionsByThreadId,
+      turnIterationCounter,
     });
 
     const rootThread = agentThreads.get(MAIN_THREAD_ID);
@@ -523,6 +529,7 @@ export class SessionHandle<
       spec,
       sandbox,
       tracing,
+      turnIterationCounter,
     });
 
     const previousMcpServers = input.previous?.snapshot.mcp_servers;
@@ -580,6 +587,7 @@ export class SessionHandle<
     sandbox: HarnessSandbox | undefined;
     tracing: AgentTracing;
     definitionsByThreadId: ReadonlyMap<string, ResolvedAgentDefinition>;
+    turnIterationCounter: TurnIterationCounter | null;
   }): Map<string, AgentThread> {
     const snapshots = input.previous?.snapshot.threads;
     const map = new Map<string, AgentThread>();
@@ -601,6 +609,7 @@ export class SessionHandle<
           sandbox: input.sandbox,
           tracing: input.tracing,
           resolvedDefinition,
+          turnIterationCounter: input.turnIterationCounter,
         }),
       );
     }
@@ -618,6 +627,7 @@ export class SessionHandle<
     sandbox: HarnessSandbox | undefined;
     tracing: AgentTracing;
     resolvedDefinition: ResolvedAgentDefinition;
+    turnIterationCounter: TurnIterationCounter | null;
   }): AgentThread {
     const { definition, extraCapabilities } = input.resolvedDefinition;
     const isChild = Boolean(input.previousThreadSnapshot?.parent);
@@ -663,6 +673,7 @@ export class SessionHandle<
       resolveLastUsedModel: this.lastUsedModelResolver({ resolver: input.resolver, spec: input.spec, lastUsedModel }),
       tracing: input.tracing,
       logger: input.resolver.logger,
+      turnIterationCounter: input.turnIterationCounter,
     });
   }
 
@@ -675,6 +686,7 @@ export class SessionHandle<
     spec: AgentSpec;
     sandbox: HarnessSandbox | undefined;
     tracing: AgentTracing;
+    turnIterationCounter: TurnIterationCounter | null;
   }): CreateDynamicSubAgentThread {
     return async params => {
       const { definition, extraCapabilities } = await input.resolver.resolveAgentDefinition({
@@ -734,6 +746,7 @@ export class SessionHandle<
         }),
         tracing: input.tracing,
         logger: input.resolver.logger,
+        turnIterationCounter: input.turnIterationCounter,
       });
     };
   }

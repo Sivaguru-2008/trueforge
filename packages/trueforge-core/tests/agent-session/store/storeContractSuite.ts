@@ -2879,7 +2879,11 @@ export function runStoreContractSuite<TTransaction>(
         turn_id: 'turn-1',
         state: pausedState,
         turn_update_event: makeTurnUpdateEvent(pausedState),
-        turn_metrics: { status: 'paused', observed_at: firstPauseAt, metrics: metricsWithCost(1) },
+        turn_metrics: {
+          status: 'paused',
+          observed_at: firstPauseAt,
+          metrics: { ...metricsWithCost(1), turn_iterations: 2 },
+        },
       });
       const afterFirstPause = mustGet(await store.getSession({ tenant_id: tenant, session_id: sessionId }));
       expect(afterFirstPause.metrics).toEqual({
@@ -2906,7 +2910,11 @@ export function runStoreContractSuite<TTransaction>(
         turn_id: 'turn-1',
         state: pausedState,
         turn_update_event: makeTurnUpdateEvent(pausedState),
-        turn_metrics: { status: 'paused', observed_at: secondPauseAt, metrics: metricsWithCost(0.4) },
+        turn_metrics: {
+          status: 'paused',
+          observed_at: secondPauseAt,
+          metrics: { ...metricsWithCost(0.4), turn_iterations: 3 },
+        },
       });
       const afterSecondPause = mustGet(await store.getSession({ tenant_id: tenant, session_id: sessionId }));
       expect(afterSecondPause.metrics).toEqual({
@@ -2916,6 +2924,7 @@ export function runStoreContractSuite<TTransaction>(
       });
       const pausedTurn = mustGet(await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' }));
       expect(pausedTurn.snapshot.metrics.total_cost_in_usd).toBe(1.4);
+      expect(pausedTurn.snapshot.metrics.turn_iterations).toBe(5);
     });
 
     it('allows a paused turn to be cancelled exactly once', async () => {

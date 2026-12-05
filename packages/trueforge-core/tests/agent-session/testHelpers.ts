@@ -46,6 +46,7 @@ export function makeAgentSpec(
     model?: ModelDefinition;
     config?: {
       iteration_limit?: number;
+      turn_iteration_limit?: number;
       sandbox?: { enabled: boolean; file_downloads?: boolean; environment_name?: string };
       ask_user_questions?: { enabled?: boolean };
       dynamic_sub_agents?: { enabled?: boolean };

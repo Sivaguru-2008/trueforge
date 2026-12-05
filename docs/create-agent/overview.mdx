@@ -137,6 +137,8 @@ Each option below is part of the agent definition. The **Set in** line on each s
   <Accordion title="Iteration limit" icon="rotate">
     `iteration_limit` stops a resumed phase after the configured number of agent-loop iterations (1–1024, default 512). Approval and question pauses start a new phase, so this limit counts per resumed phase. It halts runaway loops; it isn't a normal quality lever. Set it in **Runtime Config**.
 
+    `turn_iteration_limit` is an optional turn-wide cap (1–1024). When set, it counts agent-loop iterations across approval and question pauses and ends the turn when reached. It is unset by default.
+
     **Set in:** UI + API
   </Accordion>
 
@@ -421,6 +423,7 @@ Runtime behavior. Every field has a default, so `config` can be omitted entirely
 | `dynamic_sub_agents` | `{ "enabled": true }`  | UI + API | [Subagents](/key-features/subagents).                                                                                              |
 | `context_management` | all enabled            | API      | [Compaction](/key-features/overview#context-compaction) and [large tool response offloading](/key-features/large-tool-responses). |
 | `iteration_limit`    | `512`                  | API      | Max agent-loop iterations per resumed phase (1–1024). Approval and question pauses start a new phase.                            |
+| `turn_iteration_limit` | unset                 | API      | Optional max agent-loop iterations across the whole turn, including resumed phases (1–1024).                                       |
 
 #### `config.sandbox`
 

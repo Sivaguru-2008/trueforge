@@ -12,6 +12,7 @@ export interface AgentDefinition {
   /** Same wire shape as AgentSpec.response_format (Zod ResponseFormat). */
   responseFormat?: ResponseFormat | undefined;
   iterationLimit?: number | undefined;
+  turnIterationLimit?: number | undefined;
 
   toolSets?: readonly IToolSet[] | undefined;
 }

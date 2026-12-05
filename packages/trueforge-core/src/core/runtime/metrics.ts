@@ -11,6 +11,7 @@ export const AgentThreadMetricsSchema = z
     total_cache_write_tokens: z.number().int().nonnegative().optional(),
     total_reasoning_tokens: z.number().int().nonnegative().optional(),
     total_cost_in_usd: z.number().nonnegative().optional(),
+    turn_iterations: z.number().int().nonnegative().optional(),
   })
   .openapi('AgentThreadMetrics');
 
@@ -50,6 +51,7 @@ export function addAgentThreadMetrics(target: AgentThreadMetrics, source: AgentT
   target.total_cache_write_tokens = sumOptional(target.total_cache_write_tokens, source.total_cache_write_tokens);
   target.total_reasoning_tokens = sumOptional(target.total_reasoning_tokens, source.total_reasoning_tokens);
   target.total_cost_in_usd = sumOptional(target.total_cost_in_usd, source.total_cost_in_usd);
+  target.turn_iterations = sumOptional(target.turn_iterations, source.turn_iterations);
 }
 
 /** Sum of the two metrics objects. Does not mutate either input. */

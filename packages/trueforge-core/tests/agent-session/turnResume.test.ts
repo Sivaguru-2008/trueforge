@@ -249,6 +249,235 @@ describe('TurnHandle.send() full-approval resume (agent-session e2e)', () => {
     expect(stored?.state.status).toBe('done');
   });
 
+  it('resets iteration_limit for each resumed phase by default', async () => {
+    const store = new InMemorySessionStore();
+    const sessions = new Sessions({ sessionStore: store });
+    const session = await sessions.create({
+      tenant_id: 'tenant-1',
+      session_id: 's-default-phase-limit',
+      created_by_subject: { subject_id: 'user-1', subject_type: 'user', subject_display_name: 'user-1' },
+      agent: { type: 'inline', spec: makeAgentSpec({ config: { iteration_limit: 2 } }) },
+      external_id: null,
+    });
+    const { capability, callTool } = makeApprovalGatedCapability();
+    let currentCallId = '';
+    let modelCall = 0;
+    const llmCreate = jest.fn().mockImplementation(() => {
+      if (modelCall < 3) {
+        currentCallId = `call-write-${modelCall++}`;
+        return writeNoteToolCallStream(currentCallId);
+      }
+      modelCall++;
+      return textReplyStream(ROOT_FINAL);
+    });
+    const turn = await session.createTurn({
+      turn_id: mintTestTurnId(),
+      active_executor_id: TEST_ACTIVE_EXECUTOR_ID,
+      input: [{ type: EventType.USER_MESSAGE, content: 'repeat the write' }],
+      previous_turn_id: 'none',
+      abortController: new AbortController(),
+      resolver: makeTestResolver({ extraCapabilities: [capability], llmCreate }),
+    });
+
+    let pauseCount = 0;
+    let terminal: Extract<TurnStreamingEvent, { type: typeof EventType.TURN_DONE }> | undefined;
+    for await (const event of turn.stream()) {
+      if (event.type === EventType.TURN_UPDATE && event.state.status === 'paused') {
+        pauseCount++;
+        await sendWithInbox(turn, store, [
+          {
+            type: EventType.USER_TOOL_APPROVAL,
+            id: newEventId(),
+            created_at: new Date().toISOString(),
+            thread_id: MAIN_THREAD_ID,
+            tool_call_id: currentCallId,
+            approval: { status: 'allow' },
+          },
+        ]);
+      } else if (event.type === EventType.TURN_DONE) {
+        terminal = event;
+      }
+    }
+
+    expect(pauseCount).toBe(3);
+    expect(terminal?.state.status).toBe('done');
+    expect(llmCreate).toHaveBeenCalledTimes(4);
+    expect(callTool).toHaveBeenCalledTimes(3);
+  });
+
+  it('enforces turn_iteration_limit across repeated approval pauses', async () => {
+    const store = new InMemorySessionStore();
+    const sessions = new Sessions({ sessionStore: store });
+    const session = await sessions.create({
+      tenant_id: 'tenant-1',
+      session_id: 's1',
+      created_by_subject: { subject_id: 'user-1', subject_type: 'user', subject_display_name: 'user-1' },
+      agent: { type: 'inline', spec: makeAgentSpec({ config: { iteration_limit: 2, turn_iteration_limit: 2 } }) },
+      external_id: null,
+    });
+    const { capability, callTool } = makeApprovalGatedCapability();
+    let currentCallId = '';
+    let modelCall = 0;
+    const llmCreate = jest.fn().mockImplementation(() => {
+      currentCallId = `call-write-${modelCall++}`;
+      return writeNoteToolCallStream(currentCallId);
+    });
+    const controller = new AbortController();
+    const turn = await session.createTurn({
+      turn_id: mintTestTurnId(),
+      active_executor_id: TEST_ACTIVE_EXECUTOR_ID,
+      input: [{ type: EventType.USER_MESSAGE, content: 'repeat the write' }],
+      previous_turn_id: 'none',
+      abortController: controller,
+      resolver: makeTestResolver({ extraCapabilities: [capability], llmCreate }),
+    });
+
+    let pauseCount = 0;
+    let terminal: Extract<TurnStreamingEvent, { type: typeof EventType.TURN_DONE }> | undefined;
+    for await (const event of turn.stream()) {
+      if (event.type === EventType.TURN_UPDATE && event.state.status === 'paused') {
+        pauseCount++;
+        if (pauseCount > 2) {
+          controller.abort(CancellationReason.ClientCancelled);
+          continue;
+        }
+        await sendWithInbox(turn, store, [
+          {
+            type: EventType.USER_TOOL_APPROVAL,
+            id: newEventId(),
+            created_at: new Date().toISOString(),
+            thread_id: MAIN_THREAD_ID,
+            tool_call_id: currentCallId,
+            approval: { status: 'allow' },
+          },
+        ]);
+      } else if (event.type === EventType.TURN_DONE) {
+        terminal = event;
+      }
+    }
+
+    expect(pauseCount).toBe(2);
+    expect(terminal?.state.status).toBe('error');
+    expect(terminal?.state.status === 'error' ? terminal.state.message : '').toContain(
+      'reached turn iteration limit of 2',
+    );
+    expect((await store.getTurn({ session_id: 's1', turn_id: turn.id }))?.snapshot.metrics.turn_iterations).toBe(2);
+    expect(llmCreate).toHaveBeenCalledTimes(2);
+    expect(callTool).toHaveBeenCalledTimes(2);
+  });
+
+  it('persists turn_iterations across rebuildTurn and starts a new turn at zero', async () => {
+    const store = new InMemorySessionStore();
+    const sessions = new Sessions({ sessionStore: store });
+    const session = await sessions.create({
+      tenant_id: 'tenant-1',
+      session_id: 's-rebuild-limit',
+      created_by_subject: { subject_id: 'user-1', subject_type: 'user', subject_display_name: 'user-1' },
+      agent: { type: 'inline', spec: makeAgentSpec({ config: { iteration_limit: 2, turn_iteration_limit: 2 } }) },
+      external_id: null,
+    });
+    const { capability } = makeApprovalGatedCapability();
+    let currentCallId = '';
+    let modelCall = 0;
+    const llmCreate = jest.fn().mockImplementation(() => {
+      if (modelCall < 2) {
+        currentCallId = `call-write-${modelCall++}`;
+        return writeNoteToolCallStream(currentCallId);
+      }
+      modelCall++;
+      return textReplyStream(ROOT_FINAL);
+    });
+    const originalController = new AbortController();
+    const turn1 = await session.createTurn({
+      turn_id: mintTestTurnId(),
+      active_executor_id: TEST_ACTIVE_EXECUTOR_ID,
+      input: [{ type: EventType.USER_MESSAGE, content: 'repeat the write' }],
+      previous_turn_id: 'none',
+      abortController: originalController,
+      resolver: makeTestResolver({ extraCapabilities: [capability], llmCreate }),
+    });
+
+    const iter = turn1.stream();
+    let step = await withTimeout(iter.next(), 1_000, 'first pause');
+    while (!step.done && !(step.value.type === EventType.TURN_UPDATE && step.value.state.status === 'paused')) {
+      step = await withTimeout(iter.next(), 1_000, 'first pause');
+    }
+    await sendWithInbox(turn1, store, [
+      {
+        type: EventType.USER_TOOL_APPROVAL,
+        id: newEventId(),
+        created_at: new Date().toISOString(),
+        thread_id: MAIN_THREAD_ID,
+        tool_call_id: currentCallId,
+        approval: { status: 'allow' },
+      },
+    ]);
+    step = await withTimeout(iter.next(), 1_000, 'second pause');
+    while (!step.done && !(step.value.type === EventType.TURN_UPDATE && step.value.state.status === 'paused')) {
+      step = await withTimeout(iter.next(), 1_000, 'second pause');
+    }
+
+    const claimed = await store.claimTurnExecutor({
+      session_id: 's-rebuild-limit',
+      turn_id: turn1.id,
+      expected_executor_id: TEST_ACTIVE_EXECUTOR_ID,
+      new_executor_id: 'executor-b',
+    });
+    expect(claimed).toBe(true);
+    const parked = iter.next();
+    parked.catch(() => undefined);
+    originalController.abort(CancellationReason.Abandoned);
+
+    const rebuilt = await session.rebuildTurn({
+      turn_id: turn1.id,
+      active_executor_id: 'executor-b',
+      resolver: makeTestResolver({ extraCapabilities: [capability], llmCreate }),
+      abortController: new AbortController(),
+    });
+    const rebuiltIter = rebuilt.stream();
+    const firstRebuilt = rebuiltIter.next();
+    await sendWithInbox(rebuilt, store, [
+      {
+        type: EventType.USER_TOOL_APPROVAL,
+        id: newEventId(),
+        created_at: new Date().toISOString(),
+        thread_id: MAIN_THREAD_ID,
+        tool_call_id: currentCallId,
+        approval: { status: 'allow' },
+      },
+    ]);
+    let terminal1: Extract<TurnStreamingEvent, { type: typeof EventType.TURN_DONE }> | undefined;
+    let next1 = await withTimeout(firstRebuilt, 1_000, 'rebuilt start');
+    while (!next1.done) {
+      if (next1.value.type === EventType.TURN_DONE) {
+        terminal1 = next1.value;
+      }
+      next1 = await withTimeout(rebuiltIter.next(), 1_000, 'rebuilt finish');
+    }
+    expect(terminal1?.state.status).toBe('error');
+    expect(terminal1?.state.status === 'error' ? terminal1.state.message : '').toContain(
+      'reached turn iteration limit of 2',
+    );
+    expect(llmCreate).toHaveBeenCalledTimes(2);
+
+    const turn2 = await session.createTurn({
+      turn_id: mintTestTurnId(),
+      active_executor_id: TEST_ACTIVE_EXECUTOR_ID,
+      input: [{ type: EventType.USER_MESSAGE, content: 'fresh turn' }],
+      previous_turn_id: 'auto',
+      abortController: new AbortController(),
+      resolver: makeTestResolver({ extraCapabilities: [capability], llmCreate }),
+    });
+    let terminal2: Extract<TurnStreamingEvent, { type: typeof EventType.TURN_DONE }> | undefined;
+    for await (const event of turn2.stream()) {
+      if (event.type === EventType.TURN_DONE) {
+        terminal2 = event;
+      }
+    }
+    expect(terminal2?.state.status).toBe('done');
+    expect(llmCreate).toHaveBeenCalledTimes(3);
+  });
+
   it('persists and streams a user.tool_approval for the call a session policy resolves while paused', async () => {
     const { store, session } = await createSession();
     const { capability, callTool } = makeApprovalGatedCapability();

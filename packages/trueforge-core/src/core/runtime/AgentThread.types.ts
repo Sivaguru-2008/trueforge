@@ -38,6 +38,7 @@ import type { AgentTracing } from '../tracing/AgentTracing';
 import type { AgentDefinition } from './AgentDefinition';
 import type { AgentModel } from './AgentModel';
 import type { CurrentContextUsage } from './contextUsage';
+import type { TurnIterationCounter } from './TurnIterationCounter';
 
 export { ModelSnapshotSchema, type ModelSnapshot };
 export type { AgentInfo, AgentParent };
@@ -236,6 +237,7 @@ export interface ModelResolution {
 
 export interface AgentThreadConstructorInput {
   definition: AgentDefinition;
+  turnIterationCounter?: TurnIterationCounter | null | undefined;
   /** Resolves the thread's model when it first runs. */
   resolveModel: () => Promise<ModelResolution>;
   threadId: string;

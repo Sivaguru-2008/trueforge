@@ -310,6 +310,7 @@ export class TurnResourceResolver<
         // Sub-agents should return free-form summaries to the parent, not the user-facing structured response.
         responseFormat: agentInfo ? undefined : spec.response_format,
         iterationLimit: spec.config.iteration_limit,
+        turnIterationLimit: spec.config.turn_iteration_limit,
         toolSets,
       },
       ...(extraCapabilities.length === 0 ? {} : { extraCapabilities }),

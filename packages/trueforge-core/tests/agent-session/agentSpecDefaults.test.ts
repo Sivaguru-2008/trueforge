@@ -4,6 +4,7 @@ describe('AgentSpec RuntimeConfig defaults', () => {
   it('materializes config when omitted', () => {
     const spec = AgentSpecSchema.parse({ model: { type: 'fixed', name: 'provider/model' } });
     expect(spec.config.iteration_limit).toBe(DEFAULT_AGENT_CONFIG_ITERATION_LIMIT);
+    expect(spec.config.turn_iteration_limit).toBeUndefined();
     expect(spec.config.sandbox).toEqual({ enabled: false, file_downloads: true });
     expect(spec.config.generative_ui).toEqual({ enabled: true });
     expect(spec.config.ask_user_questions).toEqual({ enabled: true });
@@ -13,6 +14,23 @@ describe('AgentSpec RuntimeConfig defaults', () => {
     expect(spec.config.web_search).toEqual({ enabled: false });
     expect(spec.config.memory).toEqual({ enabled: false });
     expect(spec.config.artifacts).toEqual({ enabled: false });
+  });
+
+  it('validates the optional turn-wide iteration limit', () => {
+    const spec = AgentSpecSchema.parse({
+      model: { type: 'fixed', name: 'provider/model' },
+      config: { turn_iteration_limit: 2 },
+    });
+    expect(spec.config.turn_iteration_limit).toBe(2);
+
+    for (const value of [0, 1025, 1.5, '2']) {
+      expect(
+        AgentSpecSchema.safeParse({
+          model: { type: 'fixed', name: 'provider/model' },
+          config: { turn_iteration_limit: value },
+        }).success,
+      ).toBe(false);
+    }
   });
 
   it('accepts an explicit memory toggle', () => {
