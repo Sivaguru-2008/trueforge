@@ -301,6 +301,10 @@ describe('TurnHandle.send() full-approval resume (agent-session e2e)', () => {
 
     expect(pauseCount).toBe(3);
     expect(terminal?.state.status).toBe('done');
+    expect(
+      (await store.getTurn({ session_id: 's-default-phase-limit', turn_id: turn.id }))?.snapshot.metrics
+        .turn_iterations,
+    ).toBeUndefined();
     expect(llmCreate).toHaveBeenCalledTimes(4);
     expect(callTool).toHaveBeenCalledTimes(3);
   });

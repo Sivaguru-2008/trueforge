@@ -50,6 +50,7 @@ export type McpDisconnectVia = 'onclose' | 'onerror';
 export type HarnessLimit =
   | 'mcp_response_bytes'
   | 'iteration_limit'
+  | 'turn_iteration_limit'
   | 'large_tool_response_individual'
   | 'large_tool_response_total'
   | 'context_compaction'

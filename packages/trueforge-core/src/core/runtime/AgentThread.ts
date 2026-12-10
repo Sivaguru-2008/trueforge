@@ -1483,8 +1483,10 @@ export class AgentThread {
       });
     }
     this.iterations++;
-    this.turnIterationCounter?.increment();
-    this.metrics.turn_iterations = (this.metrics.turn_iterations ?? 0) + 1;
+    if (this.turnIterationCounter !== null) {
+      this.turnIterationCounter.increment();
+      this.metrics.turn_iterations = (this.metrics.turn_iterations ?? 0) + 1;
+    }
 
     if (finishError !== undefined) {
       const errorContent = completion?.type === 'error' ? completion.error_message : finishError;
@@ -1760,7 +1762,7 @@ export class AgentThread {
               this.turnIterationCounter !== null &&
               this.turnIterationCounter.current >= turnIterationLimit
             ) {
-              getOperationMetrics()?.recordHarnessLimit({ limit: 'iteration_limit' });
+              getOperationMetrics()?.recordHarnessLimit({ limit: 'turn_iteration_limit' });
               yield this.generateErrorEvent(
                 `You have reached turn iteration limit of ${String(turnIterationLimit)}, please request again`,
               );
